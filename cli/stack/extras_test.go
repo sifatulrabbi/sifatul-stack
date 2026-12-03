@@ -39,15 +39,18 @@ func TestLoadExtrasWithoutAManifestIsEmpty(t *testing.T) {
 
 func TestLoadExtrasRejectsABadManifest(t *testing.T) {
 	for name, manifest := range map[string]string{
-		"unknown key":     `{"x": {"repo": "r", "skills": ["a"], "branche": "main"}}`,
-		"no repo":         `{"x": {"skills": ["a"]}}`,
-		"no skills":       `{"x": {"repo": "r", "skills": []}}`,
-		"path as name":    `{"../x": {"repo": "r", "skills": ["a"]}}`,
-		"path as skill":   `{"x": {"repo": "r", "skills": ["../a"]}}`,
-		"flag as branch":  `{"x": {"repo": "r", "branch": "-x", "skills": ["a"]}}`,
-		"repeated skill":  `{"x": {"repo": "r", "skills": ["a", "a"]}}`,
-		"not json":        `{"x": `,
-		"trailing object": `{"x": {"repo": "r", "skills": ["a"]}} {}`,
+		"unknown key":           `{"x": {"repo": "r", "skills": ["a"], "branche": "main"}}`,
+		"no repo":               `{"x": {"skills": ["a"]}}`,
+		"no skills":             `{"x": {"repo": "r", "skills": []}}`,
+		"path as name":          `{"../x": {"repo": "r", "skills": ["a"]}}`,
+		"path as skill":         `{"x": {"repo": "r", "skills": ["../a"]}}`,
+		"flag as branch":        `{"x": {"repo": "r", "branch": "-x", "skills": ["a"]}}`,
+		"repeated skill":        `{"x": {"repo": "r", "skills": ["a", "a"]}}`,
+		"not json":              `{"x": `,
+		"trailing object":       `{"x": {"repo": "r", "skills": ["a"]}} {}`,
+		"invocable not a skill": `{"x": {"repo": "r", "skills": ["a"], "agent_invocable": ["b"]}}`,
+		"invocable twice":       `{"x": {"repo": "r", "skills": ["a"], "user_invocable": ["a", "a"]}}`,
+		"misspelled invocable":  `{"x": {"repo": "r", "skills": ["a"], "agent_invokable": ["a"]}}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			src := t.TempDir()
@@ -56,6 +59,37 @@ func TestLoadExtrasRejectsABadManifest(t *testing.T) {
 				t.Errorf("err = %v, want one naming extras.json", err)
 			}
 		})
+	}
+}
+
+func TestLoadExtrasReadsInvocationChoices(t *testing.T) {
+	src := t.TempDir()
+	write(t, filepath.Join(src, "extras.json"), `{
+  "mp": {"repo": "r", "skills": ["a", "b", "c"], "agent_invocable": ["a"], "user_invocable": ["b"]},
+  "empty": {"repo": "r", "skills": ["a"], "agent_invocable": [], "user_invocable": []}
+}`)
+
+	got, err := stack.LoadExtras(src)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := got[0]; len(e.AgentInvocable) != 0 || len(e.UserInvocable) != 0 {
+		t.Errorf("empty = %+v", e)
+	}
+	if m := got[1]; !slices.Equal(m.AgentInvocable, []string{"a"}) || !slices.Equal(m.UserInvocable, []string{"b"}) {
+		t.Errorf("mp = %+v", m)
+	}
+}
+
+func TestLoadExtrasRejectsASkillInBothInvocationLists(t *testing.T) {
+	src := t.TempDir()
+	write(t, filepath.Join(src, "extras.json"), `{"mp": {"repo": "r", "skills": ["a"], "agent_invocable": ["a"], "user_invocable": ["a"]}}`)
+
+	_, err := stack.LoadExtras(src)
+
+	if err == nil || !strings.Contains(err.Error(), "mp lists a in both agent_invocable and user_invocable") {
+		t.Errorf("err = %v, want one naming mp and a", err)
 	}
 }
 

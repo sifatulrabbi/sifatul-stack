@@ -148,6 +148,9 @@ func (s Syncer) Run(mode Mode) (Report, error) {
 	} else if mode == Unlink {
 		defs, _ = loadAgents(s.Source)
 	}
+	if err := s.syncCopies(mode, skills); err != nil {
+		return Report{}, err
+	}
 	r := &run{Syncer: s, mode: mode, report: &Report{}}
 	if !mode.releases() {
 		for _, d := range defs {
@@ -163,6 +166,8 @@ func (s Syncer) Run(mode Mode) (Report, error) {
 		if !x.mode.releases() {
 			for _, l := range skills {
 				switch {
+				case l.err == nil && x.mode == Status && l.drift != "":
+					x.row("skill", l.name, g.key, l.drift)
 				case l.err == nil:
 					x.linkPath("skill", l.name, g.key, l.src, filepath.Join(dir, l.name))
 				case x.mode == Status && errors.Is(l.err, errNotCloned):
@@ -318,7 +323,7 @@ func (r *run) pruneSkills(harness, dir string, current []skillLink) {
 			continue
 		}
 		if !r.mode.releases() && slices.ContainsFunc(current, func(l skillLink) bool {
-			return l.err == nil && l.name == e.Name() && isLinkTo(path, l.src)
+			return l.err == nil && l.name == e.Name() && (r.mode == Status || isLinkTo(path, l.src))
 		}) {
 			continue
 		}
