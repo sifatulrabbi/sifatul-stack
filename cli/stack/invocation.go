@@ -129,7 +129,7 @@ func (t tree) write(root string) error {
 
 const (
 	skillFile  = "SKILL.md"
-	codexAgent = "agents/openai.yaml"
+	openAIFile = "agents/openai.yaml"
 )
 
 func buildCopy(src string, how invocation) (tree, error) {
@@ -148,23 +148,23 @@ func buildCopy(src string, how invocation) (tree, error) {
 	skill.data = edited
 	t[skillFile] = skill
 
-	codex, present := t[codexAgent]
+	codex, present := t[openAIFile]
 	if present && (codex.dir || codex.link != "") {
-		return nil, fmt.Errorf("%s is not a regular file", codexAgent)
+		return nil, fmt.Errorf("%s is not a regular file", openAIFile)
 	}
 	if !present && how == byAgent {
 		return t, nil
 	}
 	if !present {
 		codex = treeEntry{perm: 0o644}
-		if _, ok := t[path.Dir(codexAgent)]; !ok {
-			t[path.Dir(codexAgent)] = treeEntry{dir: true}
+		if _, ok := t[path.Dir(openAIFile)]; !ok {
+			t[path.Dir(openAIFile)] = treeEntry{dir: true}
 		}
 	}
 	if codex.data, err = editCodexPolicy(codex.data, how); err != nil {
-		return nil, fmt.Errorf("%s: %w", codexAgent, err)
+		return nil, fmt.Errorf("%s: %w", openAIFile, err)
 	}
-	t[codexAgent] = codex
+	t[openAIFile] = codex
 	return t, nil
 }
 
@@ -188,6 +188,9 @@ func editFrontMatter(raw string, how invocation) (string, error) {
 	})
 	if err != nil {
 		return "", err
+	}
+	if strings.HasSuffix(lines[0], "\r\n") {
+		front = strings.ReplaceAll(front, "\n", "\r\n")
 	}
 	return lines[0] + front + strings.Join(lines[end:], ""), nil
 }
@@ -230,6 +233,9 @@ func editYAML(raw string, edit func(root *yaml.Node) error) (string, error) {
 	}
 	if err := edit(root); err != nil {
 		return "", err
+	}
+	if len(root.Content) == 0 {
+		return "", nil
 	}
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)

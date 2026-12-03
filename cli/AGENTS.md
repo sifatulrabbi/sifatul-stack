@@ -21,6 +21,7 @@ Neither usage source is a documented API; both are what the official clients cal
 - **Claude usage**: `GET api.anthropic.com/api/oauth/usage` with `anthropic-beta: oauth-2025-04-20`. Prefer the `limits[]` array; it carries model-scoped limits (`weekly_scoped:<model>`) the legacy `five_hour`/`seven_day*` fields lack. The response is full of null codename fields; ignore unknowns.
 - **Claude credentials**: Keychain item `Claude Code-credentials` holds many `mcpOAuth` tokens; read only `claudeAiOauth`. Treat credentials as read-only: refreshing rotates the token Claude Code itself depends on.
 - **Codex usage**: `codex app-server --listen stdio://`, then `initialize` → `initialized` → `account/rateLimits/read`. Codex owns auth and refresh. Name windows by `windowDurationMins`, never by slot: a Plus plan reports its weekly window in `primary` with `secondary` null.
+- **Skill invocation switches**: Claude Code hides a skill from the model when `SKILL.md` front matter has `disable-model-invocation: true`; OpenCode honors the same key (checked on OpenCode 2.4.4 with `opencode run`). Codex reads `policy.allow_implicit_invocation: false` from the skill's `agents/openai.yaml` (checked with `codex debug prompt-input`).
 - **Codex rollouts** (`~/.codex/sessions/**/rollout-*.jsonl`): the fallback when the app-server is unavailable; the latest `token_count` event carries the rate limits.
 
 ## Environment gotchas

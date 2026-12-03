@@ -152,9 +152,47 @@ func TestAgentInvocableKeepsAnOpenAIFileItEmptied(t *testing.T) {
 
 	run(t, s, stack.Link)
 
-	if got := read(t, filepath.Join(copyOf(root, "mp", "tdd"), "agents", "openai.yaml")); got != "{}\n" {
-		t.Errorf("openai.yaml = %q", got)
+	if got := read(t, filepath.Join(copyOf(root, "mp", "tdd"), "agents", "openai.yaml")); got != "" {
+		t.Errorf("openai.yaml = %q, want it empty", got)
 	}
+}
+
+func TestAgentInvocableKeepsEmptyFrontMatterEmpty(t *testing.T) {
+	s, root := extrasSyncer(t)
+	write(t, filepath.Join(root, "mp", "tdd", "SKILL.md"), "---\n---\nbody\n")
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, AgentInvocable: []string{"tdd"}}}
+
+	run(t, s, stack.Link)
+
+	if got := read(t, filepath.Join(copyOf(root, "mp", "tdd"), "SKILL.md")); got != "---\n---\nbody\n" {
+		t.Errorf("SKILL.md = %q", got)
+	}
+}
+
+func TestUserInvocableKeepsWindowsLineEndings(t *testing.T) {
+	s, root := extrasSyncer(t)
+	write(t, filepath.Join(root, "mp", "tdd", "SKILL.md"), "---\r\nname: tdd\r\ndescription: test\r\n---\r\nbody\r\n")
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	run(t, s, stack.Link)
+
+	if got, want := read(t, filepath.Join(copyOf(root, "mp", "tdd"), "SKILL.md")), "---\r\nname: tdd\r\ndescription: test\r\ndisable-model-invocation: true\r\n---\r\nbody\r\n"; got != want {
+		t.Errorf("SKILL.md = %q, want %q", got, want)
+	}
+}
+
+func TestAListedSkillStillLosesANameClashToTheStack(t *testing.T) {
+	s, root := extrasSyncer(t, "tdd")
+	plantSkill(t, filepath.Join(root, "mp", "tdd"), "name: tdd\ndescription: test\n", nil)
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	bad := failures(run(t, s, stack.Link))
+
+	if !strings.Contains(bad["tdd claude"], "the stack has its own tdd") {
+		t.Errorf("failures = %v", bad)
+	}
+	assertLinksTo(t, filepath.Join(s.Layout.Claude, "skills", "tdd"), filepath.Join(s.Source, "skills", "tdd"))
+	assertMissing(t, copyOf(root, "mp", "tdd"))
 }
 
 func TestDroppingTheExtraRemovesItsCopies(t *testing.T) {
