@@ -149,7 +149,8 @@ func newInstallCmd(e stackEnv) *cobra.Command {
 			"--from links your own checkout instead of the managed clone; install never pulls it.\n\n" +
 			"Extras are other skill repos listed in the stack's extras.json. In a terminal, install asks which extras to add after the harnesses; --extras skips the question, and without either it keeps the last choice (none on a first install). " +
 			"Each chosen extra is cloned into the data dir, or pulled when already there (re-cloned when its repo or branch changed, unless the clone holds local work), and its listed skills are linked next to the stack's own. " +
-			"An extra you drop has its links and its clone removed.",
+			"Skills an extra lists under agent_invocable or user_invocable are linked to an edited copy, rebuilt on every install, that lets the agent start them or leaves them to you; the clone itself is never changed. " +
+			"An extra you drop has its links, its copies, and its clone removed.",
 		Example: "  sifatul-stack install\n  sifatul-stack install --harness claude,codex\n  sifatul-stack install --extras mattpocock\n  sifatul-stack install --extras none\n  sifatul-stack install --from ~/projects/sifatul-stack",
 		Args:    cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -328,7 +329,7 @@ func (e stackEnv) removeClonesExcept(keep []stack.Extra) error {
 	}
 	for _, d := range entries {
 		dir := filepath.Join(e.extrasDir(), d.Name())
-		if !slices.Contains(kept, dir) {
+		if d.Name() != stack.InvocationDir && !slices.Contains(kept, dir) {
 			if err := os.RemoveAll(dir); err != nil {
 				return err
 			}

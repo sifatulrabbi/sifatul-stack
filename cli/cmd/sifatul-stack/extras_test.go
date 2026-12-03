@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,6 +35,8 @@ type manifestEntry struct {
 	Repo   string   `json:"repo"`
 	Branch string   `json:"branch,omitempty"`
 	Skills []string `json:"skills"`
+
+	UserInvocable []string `json:"user_invocable,omitempty"`
 }
 
 func (f fixture) publishExtras(extras map[string]manifestEntry) {
@@ -252,5 +255,28 @@ func TestInstallCanceledAtTheExtrasPickerChangesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(f.extraClone("mp")); err != nil {
 		t.Error("cancel deleted the clone")
+	}
+}
+
+func TestInstallKeepsAUserInvocableCopyInStepWithUpstream(t *testing.T) {
+	f := newFixture(t)
+	up := newExtraUpstream(t, "skills/tdd")
+	f.publishExtras(map[string]manifestEntry{"mp": {Repo: up, Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}})
+	f.mustRun("install", "--harness", "claude", "--extras", "mp")
+
+	writeFile(t, filepath.Join(up, "skills", "tdd", "SKILL.md"), "---\nname: tdd\ndescription: newer\n---\n")
+	gitT(t, "-C", up, "commit", "--quiet", "-am", "newer")
+	f.mustRun("install")
+
+	cp := filepath.Join(f.env.dataDir, "extras", ".invocation", "mp", "tdd")
+	if got := linkTarget(t, f.claudeSkill("tdd")); got != cp {
+		t.Errorf("tdd links to %s, want %s", got, cp)
+	}
+	raw, err := os.ReadFile(filepath.Join(cp, "SKILL.md"))
+	if want := "---\nname: tdd\ndescription: newer\ndisable-model-invocation: true\n---\n"; err != nil || string(raw) != want {
+		t.Errorf("copy SKILL.md = %q, %v; want %q", raw, err, want)
+	}
+	if out, err := exec.Command("git", "-C", f.extraClone("mp"), "status", "--porcelain").Output(); err != nil || len(out) != 0 {
+		t.Errorf("the clone has local changes (%v):\n%s", err, out)
 	}
 }

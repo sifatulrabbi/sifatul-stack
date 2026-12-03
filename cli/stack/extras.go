@@ -22,6 +22,9 @@ type Extra struct {
 	Repo   string   `json:"repo"`
 	Branch string   `json:"branch,omitempty"`
 	Skills []string `json:"skills"`
+
+	AgentInvocable []string `json:"agent_invocable,omitempty"`
+	UserInvocable  []string `json:"user_invocable,omitempty"`
 }
 
 func (x Extra) Dir(extrasDir string) string { return filepath.Join(extrasDir, x.Name) }
@@ -72,6 +75,24 @@ func LoadExtras(source string) ([]Extra, error) {
 				return nil, bad("%s lists %s twice", name, s)
 			}
 		}
+		for _, list := range []struct {
+			field string
+			names []string
+		}{{"agent_invocable", e.AgentInvocable}, {"user_invocable", e.UserInvocable}} {
+			for i, s := range list.names {
+				switch {
+				case !slices.Contains(e.Skills, s):
+					return nil, bad("%s %s names %q, which is not in its skills", name, list.field, s)
+				case slices.Contains(list.names[:i], s):
+					return nil, bad("%s lists %s twice in %s", name, s, list.field)
+				}
+			}
+		}
+		for _, s := range e.AgentInvocable {
+			if slices.Contains(e.UserInvocable, s) {
+				return nil, bad("%s lists %s in both agent_invocable and user_invocable", name, s)
+			}
+		}
 		out = append(out, e)
 	}
 	return out, nil
@@ -80,9 +101,11 @@ func LoadExtras(source string) ([]Extra, error) {
 var errNotCloned = errors.New("not cloned")
 
 type skillLink struct {
-	name string
-	src  string
-	err  error
+	name  string
+	src   string
+	err   error
+	copy  tree
+	drift State
 }
 
 func (s Syncer) skillLinks() ([]skillLink, error) {
@@ -121,6 +144,14 @@ func (s Syncer) skillLinks() ([]skillLink, error) {
 					rel = append(rel, r)
 				}
 				l.err = fmt.Errorf("extra %s has more than one %s: %s", e.Name, n, strings.Join(rel, ", "))
+			case e.invocation(n) != upstream:
+				owner[n] = e.Name
+				c, err := buildCopy(found[n][0], e.invocation(n))
+				if err != nil {
+					l.err = fmt.Errorf("extra %s skill %s: %w", e.Name, n, err)
+					break
+				}
+				l.src, l.copy = s.copyDir(e.Name, n), c
 			default:
 				l.src = found[n][0]
 				owner[n] = e.Name
