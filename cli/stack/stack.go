@@ -145,27 +145,11 @@ func (s Syncer) Run(mode Mode) (Report, error) {
 		if skills, err = s.skillLinks(); err != nil {
 			return Report{}, err
 		}
-		if mode == Link && s.ExtrasDir != "" {
-			if err := s.writeCopies(skills); err != nil {
-				return Report{}, err
-			}
-		}
-		if mode == Status {
-			for i, l := range skills {
-				if l.err == nil && l.copy != nil {
-					skills[i].drift = copyDrift(l)
-				}
-			}
-		}
-	} else {
-		if mode == Unlink {
-			defs, _ = loadAgents(s.Source)
-		}
-		if s.ExtrasDir != "" {
-			if err := os.RemoveAll(s.copiesDir()); err != nil {
-				return Report{}, err
-			}
-		}
+	} else if mode == Unlink {
+		defs, _ = loadAgents(s.Source)
+	}
+	if err := s.syncCopies(mode, skills); err != nil {
+		return Report{}, err
 	}
 	r := &run{Syncer: s, mode: mode, report: &Report{}}
 	if !mode.releases() {
@@ -339,7 +323,7 @@ func (r *run) pruneSkills(harness, dir string, current []skillLink) {
 			continue
 		}
 		if !r.mode.releases() && slices.ContainsFunc(current, func(l skillLink) bool {
-			return l.err == nil && l.name == e.Name() && isLinkTo(path, l.src)
+			return l.err == nil && l.name == e.Name() && (r.mode == Status || isLinkTo(path, l.src))
 		}) {
 			continue
 		}

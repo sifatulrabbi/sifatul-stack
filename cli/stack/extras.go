@@ -101,11 +101,11 @@ func LoadExtras(source string) ([]Extra, error) {
 var errNotCloned = errors.New("not cloned")
 
 type skillLink struct {
-	name  string
-	src   string
-	err   error
-	copy  tree
-	drift State
+	name   string
+	src    string
+	err    error
+	edited tree
+	drift  State
 }
 
 func (s Syncer) skillLinks() ([]skillLink, error) {
@@ -151,7 +151,7 @@ func (s Syncer) skillLinks() ([]skillLink, error) {
 					l.err = fmt.Errorf("extra %s skill %s: %w", e.Name, n, err)
 					break
 				}
-				l.src, l.copy = s.copyDir(e.Name, n), c
+				l.src, l.edited = s.copyDir(e.Name, n), c
 			default:
 				l.src = found[n][0]
 				owner[n] = e.Name

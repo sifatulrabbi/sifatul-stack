@@ -137,6 +137,7 @@ func TestMovingASkillBetweenListsFlipsIt(t *testing.T) {
 	run(t, s, stack.Link)
 
 	cp := copyOf(root, "mp", "tdd")
+	assertLinksTo(t, filepath.Join(s.Layout.Claude, "skills", "tdd"), cp)
 	if got := read(t, filepath.Join(cp, "SKILL.md")); hasLine(got, "disable-model-invocation: true") {
 		t.Errorf("SKILL.md still user-only:\n%s", got)
 	}
@@ -242,7 +243,7 @@ func TestUnlinkRemovesTheEditedCopies(t *testing.T) {
 
 	assertMissing(t, filepath.Join(s.Layout.Claude, "skills", "tdd"))
 	assertMissing(t, filepath.Join(root, ".invocation"))
-	if _, err := os.Stat(filepath.Join(up, "SKILL.md")); err != nil {
+	if read(t, filepath.Join(up, "SKILL.md")) != "---\nname: tdd\ndescription: test\n---\n"+skillBody {
 		t.Error("unlink touched the extra's clone")
 	}
 }
@@ -289,4 +290,65 @@ func TestASymlinkInsideTheSkillIsCopiedAsALink(t *testing.T) {
 	run(t, s, stack.Link)
 
 	assertLinksTo(t, filepath.Join(copyOf(root, "mp", "tdd"), "a.md"), "refs/a.md")
+}
+
+func TestAListedSkillWhoseSymlinksChainOutsideFailsAlone(t *testing.T) {
+	s, root := extrasSyncer(t)
+	up := filepath.Join(root, "mp", "tdd")
+	plantSkill(t, up, "name: tdd\ndescription: test\n", nil)
+	for link, target := range map[string]string{"d": ".", "x": "d/.."} {
+		if err := os.Symlink(target, filepath.Join(up, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	bad := failures(run(t, s, stack.Link))
+
+	if !strings.Contains(bad["tdd claude"], "x links to d/.., outside the skill folder") {
+		t.Errorf("failures = %v", bad)
+	}
+	assertMissing(t, filepath.Join(s.Layout.Claude, "skills", "tdd"))
+}
+
+func TestAListedSkillWhoseAgentsFolderIsASymlinkFailsAlone(t *testing.T) {
+	s, root := extrasSyncer(t)
+	up := filepath.Join(root, "mp", "tdd")
+	plantSkill(t, up, "name: tdd\ndescription: test\n", map[string]string{"shared/openai.yaml": "interface: {}\n"})
+	if err := os.Symlink("shared", filepath.Join(up, "agents")); err != nil {
+		t.Fatal(err)
+	}
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	bad := failures(run(t, s, stack.Link))
+
+	if !strings.Contains(bad["tdd claude"], "agents is not a folder") {
+		t.Errorf("failures = %v", bad)
+	}
+}
+
+func TestUserInvocableTreatsANullOpenAIFileAsEmpty(t *testing.T) {
+	s, root := extrasSyncer(t)
+	plantSkill(t, filepath.Join(root, "mp", "tdd"), "name: tdd\ndescription: test\n", map[string]string{"agents/openai.yaml": "~\n"})
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	if bad := failures(run(t, s, stack.Link)); len(bad) != 0 {
+		t.Fatalf("failures = %v", bad)
+	}
+	if got, want := read(t, filepath.Join(copyOf(root, "mp", "tdd"), "agents", "openai.yaml")), "policy:\n  allow_implicit_invocation: false\n"; got != want {
+		t.Errorf("openai.yaml = %q, want %q", got, want)
+	}
+}
+
+func TestStatusReportsALinkStillIntoTheCloneAfterListingASkill(t *testing.T) {
+	s, root := extrasSyncer(t)
+	plantSkill(t, filepath.Join(root, "mp", "tdd"), "name: tdd\ndescription: test\n", nil)
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}}}
+	run(t, s, stack.Link)
+
+	s.Extras = []stack.Extra{{Name: "mp", Skills: []string{"tdd"}, UserInvocable: []string{"tdd"}}}
+
+	if st := states(run(t, s, stack.Status)); st["skill tdd claude"] != "missing" {
+		t.Errorf("status = %v", st)
+	}
 }

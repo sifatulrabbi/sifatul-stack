@@ -52,8 +52,12 @@ type treeEntry struct {
 type tree map[string]treeEntry
 
 func readTree(root string) (tree, error) {
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		return nil, err
+	}
 	out := tree{}
-	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -74,7 +78,7 @@ func readTree(root string) (tree, error) {
 			if err != nil {
 				return err
 			}
-			if escapes(key, target) {
+			if escapes(key, target) || resolvesOutside(realRoot, p) {
 				return fmt.Errorf("%s links to %s, outside the skill folder", key, target)
 			}
 			out[key] = treeEntry{link: target}
@@ -92,8 +96,17 @@ func readTree(root string) (tree, error) {
 	return out, err
 }
 
+func resolvesOutside(realRoot, p string) bool {
+	resolved, err := filepath.EvalSymlinks(p)
+	if err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(realRoot, resolved)
+	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func escapes(key, target string) bool {
-	if path.IsAbs(filepath.ToSlash(target)) || filepath.IsAbs(target) {
+	if filepath.IsAbs(target) {
 		return true
 	}
 	joined := path.Join(path.Dir(key), filepath.ToSlash(target))
@@ -148,6 +161,9 @@ func buildCopy(src string, how invocation) (tree, error) {
 	skill.data = edited
 	t[skillFile] = skill
 
+	if dir, ok := t[path.Dir(openAIFile)]; ok && !dir.dir {
+		return nil, fmt.Errorf("%s is not a folder", path.Dir(openAIFile))
+	}
 	codex, present := t[openAIFile]
 	if present && (codex.dir || codex.link != "") {
 		return nil, fmt.Errorf("%s is not a regular file", openAIFile)
@@ -224,7 +240,7 @@ func editYAML(raw string, edit func(root *yaml.Node) error) (string, error) {
 	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
 		return "", err
 	}
-	if doc.Kind == 0 {
+	if doc.Kind == 0 || doc.Content[0].Tag == "!!null" {
 		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
 	root := doc.Content[0]
@@ -279,15 +295,26 @@ func deleteKey(m *yaml.Node, key string) {
 	}
 }
 
-func (s Syncer) writeCopies(links []skillLink) error {
-	if err := os.RemoveAll(s.copiesDir()); err != nil {
+func (s Syncer) syncCopies(mode Mode, links []skillLink) error {
+	if s.ExtrasDir == "" {
+		return nil
+	}
+	if mode == Status {
+		for i, l := range links {
+			if l.err == nil && l.edited != nil {
+				links[i].drift = copyDrift(l)
+			}
+		}
+		return nil
+	}
+	if err := os.RemoveAll(s.copiesDir()); err != nil || mode != Link {
 		return err
 	}
 	for i, l := range links {
-		if l.err != nil || l.copy == nil {
+		if l.err != nil || l.edited == nil {
 			continue
 		}
-		if err := l.copy.write(l.src); err != nil {
+		if err := l.edited.write(l.src); err != nil {
 			links[i].err = fmt.Errorf("writing the edited copy of %s: %w", l.name, err)
 		}
 	}
@@ -299,7 +326,7 @@ func copyDrift(l skillLink) State {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return Missing
-	case err != nil || !maps.Equal(got, l.copy):
+	case err != nil || !maps.Equal(got, l.edited):
 		return Stale
 	default:
 		return ""
